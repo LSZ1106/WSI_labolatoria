@@ -1,38 +1,3 @@
-def zwyciezca_planszy(tab):
-
-    # wiersze
-    for i in range(3):
-        if tab[i][0] == tab[i][1] == tab[i][2] != " ":
-            return tab[i][0]
-
-    # kolumny
-    for j in range(3):
-        if tab[0][j] == tab[1][j] == tab[2][j] != " ":
-            return tab[0][j]
-
-    # przekątna
-    if tab[0][0] == tab[1][1] == tab[2][2] != " ":
-        return tab[0][0]
-
-    # druga przekątna
-    if tab[0][2] == tab[1][1] == tab[2][0] != " ":
-        return tab[0][2]
-
-    return None
-
-
-def mozliwe_ruchy_planszy(tab):
-
-    ruchy = []
-
-    for i in range(3):
-        for j in range(3):
-            if tab[i][j] == " ":
-                ruchy.append((i, j))
-
-    return ruchy
-
-
 class Kolkoikrzyzyk:
     def __init__(self):
         self.tab = [[" " for _ in range(3)] for _ in range(3)]
@@ -49,11 +14,42 @@ class Kolkoikrzyzyk:
             return False
 
     def wygrana(self):
-        return zwyciezca_planszy(self.tab)
+        # wiersze
+        for i in range(3):
+            if self.tab[i][0] == self.tab[i][1] == self.tab[i][2] != " ":
+                return self.tab[i][0]
 
-    def mozliwe_ruchy(self):
-        return mozliwe_ruchy_planszy(self.tab)
+        # kolumny
+        for j in range(3):
+            if self.tab[0][j] == self.tab[1][j] == self.tab[2][j] != " ":
+                return self.tab[0][j]
+
+        # przekątna główna
+        if self.tab[0][0] == self.tab[1][1] == self.tab[2][2] != " ":
+            return self.tab[0][0]
+
+        # przekątna poboczna
+        if self.tab[0][2] == self.tab[1][1] == self.tab[2][0] != " ":
+            return self.tab[0][2]
+
+        return None
+
+    def remis(self):
+        for i in range(3):
+            for j in range(3):
+                if self.tab[i][j] == " ":
+                    return False
+        return True
 
     def wyswietl(self):
         for wiersz in self.tab:
             print("|".join(wiersz))
+
+
+def main():
+    gra = Kolkoikrzyzyk()
+
+
+
+if __name__ == "__main__":
+    main()
