@@ -34,22 +34,15 @@ class Kolkoikrzyzyk:
 
         return None
 
-    def remis(self):
+    def mozliwe_ruchy(self):
+        lista_ruchow=[]
         for i in range(3):
             for j in range(3):
                 if self.tab[i][j] == " ":
-                    return False
-        return True
+                    lista_ruchow.append((i, j))
+        return lista_ruchow
 
     def wyswietl(self):
         for wiersz in self.tab:
             print("|".join(wiersz))
 
-
-def main():
-    gra = Kolkoikrzyzyk()
-
-
-
-if __name__ == "__main__":
-    main()
