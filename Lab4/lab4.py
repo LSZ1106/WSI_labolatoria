@@ -31,6 +31,7 @@ QUALITY_THRESHOLD = 6
 
 def load_data(path="winequality-red.csv"):
     data = pd.read_csv(path, sep=";")
+    data = data.drop_duplicates().reset_index(drop=True)
     X = data.drop(columns="quality")
     y = (data["quality"] >= QUALITY_THRESHOLD).astype(int)
     return data, X, y
@@ -54,15 +55,26 @@ def study_parameter(name, values, X, y, cv, base_params=None):
     return pd.DataFrame(rows)
 
 
+PARAMETER_LABELS = {
+    "max_depth": "maksymalna głębokość drzewa",
+    "min_samples_split": "minimalna liczba przykładów do podziału",
+    "min_samples_leaf": "minimalna liczba przykładów w liściu",
+    "criterion": "kryterium podziału",
+}
+VALUE_LABELS = {"None": "brak", "entropy": "entropia", "gini": "indeks Giniego"}
+
+
 def plot_parameter(result, name, filename):
-    x = result[name].astype(str)
+    x = result[name].astype(str).replace(VALUE_LABELS)
+    label = PARAMETER_LABELS[name]
     plt.figure(figsize=(7, 4))
     plt.plot(x, result["train_acc"], "o-", label="zbiór trenujący")
     plt.errorbar(x, result["cv_acc"], yerr=result["cv_acc_std"], fmt="o-", capsize=3,
                  label="walidacja krzyżowa (5-krotna)")
-    plt.xlabel(name)
-    plt.ylabel("accuracy")
-    plt.title(f"Wpływ {name} na dokładność drzewa")
+    plt.xlabel(f"{label} ({name})")
+    plt.ylabel("dokładność")
+    plt.gca().yaxis.set_major_formatter(lambda value, _: f"{value:.2f}".replace(".", ","))
+    plt.title(f"Dokładność drzewa a {label}")
     plt.grid(alpha=0.3)
     plt.legend()
     plt.tight_layout()
