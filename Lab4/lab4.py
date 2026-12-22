@@ -1,133 +1,160 @@
-from numbers import Integral
+import matplotlib
 
-import numpy as np
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
 import pandas as pd
-from sklearn.base import BaseEstimator, ClassifierMixin
-from sklearn.metrics import accuracy_score
-from sklearn.model_selection import StratifiedKFold, cross_val_score, train_test_split
-from sklearn.utils.validation import check_array, check_is_fitted, check_X_y
+from sklearn.dummy import DummyClassifier
+from sklearn.linear_model import LogisticRegression
+from sklearn.metrics import (
+    accuracy_score,
+    confusion_matrix,
+    f1_score,
+    precision_score,
+    recall_score,
+    roc_auc_score,
+)
+from sklearn.model_selection import (
+    GridSearchCV,
+    RepeatedStratifiedKFold,
+    StratifiedKFold,
+    cross_validate,
+    train_test_split,
+)
+from sklearn.pipeline import make_pipeline
+from sklearn.preprocessing import StandardScaler
+
+from drzewo import DecisionTreeClassifier
 
 SEED = 42
+QUALITY_THRESHOLD = 6
 
 
-class Node:
-    def __init__(self, probability):
-        self.probability = probability
-        self.feature = None
-        self.threshold = None
-        self.left = None
-        self.right = None
-
-
-class DecisionTreeClassifier(ClassifierMixin, BaseEstimator):
-    def __init__(self, max_depth=None, min_samples_split=2, min_samples_leaf=1):
-        self.max_depth = max_depth
-        self.min_samples_split = min_samples_split
-        self.min_samples_leaf = min_samples_leaf
-
-    def fit(self, X, y):
-        for name, value, minimum in (
-            ("min_samples_split", self.min_samples_split, 2),
-            ("min_samples_leaf", self.min_samples_leaf, 1),
-        ):
-            if isinstance(value, bool) or not isinstance(value, Integral) or value < minimum:
-                raise ValueError(f"{name} must be an integer >= {minimum}")
-        if self.max_depth is not None and (
-            isinstance(self.max_depth, bool)
-            or not isinstance(self.max_depth, Integral)
-            or self.max_depth < 1
-        ):
-            raise ValueError("max_depth must be None or an integer >= 1")
-
-        X, y = check_X_y(X, y, dtype=float)
-        if not np.array_equal(np.unique(y), [0, 1]):
-            raise ValueError("Target must contain both classes: 0 and 1")
-        self.classes_ = np.array([0, 1])
-        self.n_features_in_ = X.shape[1]
-        self.root_ = self._build(X, y.astype(int), 0)
-        return self
-
-    def _build(self, X, y, depth):
-        node = Node(float(np.mean(y)))
-        n = len(y)
-        if (
-            np.all(y == y[0])
-            or n < self.min_samples_split
-            or n < 2 * self.min_samples_leaf
-            or (self.max_depth is not None and depth >= self.max_depth)
-        ):
-            return node
-
-        best_gain = 1e-12
-        best_split = None
-        total = np.sum(y)
-        gini = 2 * (total / n) * (1 - total / n)
-        for feature in range(X.shape[1]):
-            order = np.argsort(X[:, feature], kind="stable")
-            values = X[order, feature]
-            positions = np.arange(1, n)
-            valid = (
-                (values[:-1] < values[1:])
-                & (positions >= self.min_samples_leaf)
-                & (n - positions >= self.min_samples_leaf)
-            )
-            if not np.any(valid):
-                continue
-            left_ones = np.cumsum(y[order])[:-1]
-            right_ones = total - left_ones
-            p_left = left_ones / positions
-            p_right = right_ones / (n - positions)
-            gains = gini - (
-                positions * 2 * p_left * (1 - p_left)
-                + (n - positions) * 2 * p_right * (1 - p_right)
-            ) / n
-            gains[~valid] = -np.inf
-            index = int(np.argmax(gains))
-            if gains[index] > best_gain:
-                best_gain = gains[index]
-                threshold = values[index] / 2 + values[index + 1] / 2
-                best_split = (feature, threshold)
-
-        if best_split is None:
-            return node
-        feature, threshold = best_split
-        mask = X[:, feature] <= threshold
-        node.feature = feature
-        node.threshold = float(threshold)
-        node.left = self._build(X[mask], y[mask], depth + 1)
-        node.right = self._build(X[~mask], y[~mask], depth + 1)
-        return node
-
-    def predict_proba(self, X):
-        check_is_fitted(self, "root_")
-        X = check_array(X, dtype=float)
-        if X.shape[1] != self.n_features_in_:
-            raise ValueError(f"Expected {self.n_features_in_} features, got {X.shape[1]}")
-        results = np.empty(len(X))
-        for i, row in enumerate(X):
-            node = self.root_
-            while node.feature is not None:
-                node = node.left if row[node.feature] <= node.threshold else node.right
-            results[i] = node.probability
-        return np.column_stack((1 - results, results))
-
-    def predict(self, X):
-        return (self.predict_proba(X)[:, 1] >= 0.5).astype(int)
-
-
-if __name__ == "__main__":
-    data = pd.read_csv("winequality-red.csv", sep=";")
+def load_data(path="winequality-red.csv"):
+    data = pd.read_csv(path, sep=";")
     X = data.drop(columns="quality")
-    y = (data["quality"] >= 6).astype(int)
+    y = (data["quality"] >= QUALITY_THRESHOLD).astype(int)
+    return data, X, y
+
+
+def study_parameter(name, values, X, y, cv, base_params=None):
+    rows = []
+    for value in values:
+        params = {**(base_params or {}), name: value}
+        scores = cross_validate(
+            DecisionTreeClassifier(**params), X, y, cv=cv,
+            scoring=("accuracy", "f1"), return_train_score=True,
+        )
+        rows.append({
+            name: "None" if value is None else value,
+            "train_acc": scores["train_accuracy"].mean(),
+            "cv_acc": scores["test_accuracy"].mean(),
+            "cv_acc_std": scores["test_accuracy"].std(),
+            "cv_f1": scores["test_f1"].mean(),
+        })
+    return pd.DataFrame(rows)
+
+
+def plot_parameter(result, name, filename):
+    x = result[name].astype(str)
+    plt.figure(figsize=(7, 4))
+    plt.plot(x, result["train_acc"], "o-", label="zbiór trenujący")
+    plt.errorbar(x, result["cv_acc"], yerr=result["cv_acc_std"], fmt="o-", capsize=3,
+                 label="walidacja krzyżowa (5-krotna)")
+    plt.xlabel(name)
+    plt.ylabel("accuracy")
+    plt.title(f"Wpływ {name} na dokładność drzewa")
+    plt.grid(alpha=0.3)
+    plt.legend()
+    plt.tight_layout()
+    plt.savefig(filename, dpi=120)
+    plt.close()
+
+
+def evaluate(model, X_test, y_test):
+    predictions = model.predict(X_test)
+    return {
+        "accuracy": accuracy_score(y_test, predictions),
+        "precision": precision_score(y_test, predictions),
+        "recall": recall_score(y_test, predictions),
+        "f1": f1_score(y_test, predictions),
+        "roc_auc": roc_auc_score(y_test, model.predict_proba(X_test)[:, 1]),
+    }
+
+
+def main():
+    pd.set_option("display.float_format", "{:.4f}".format)
+    pd.set_option("display.width", 120)
+
+    data, X, y = load_data()
+    print(f"Liczba próbek: {len(data)}, liczba atrybutów: {X.shape[1]}")
+    print("Rozkład quality:", data["quality"].value_counts().sort_index().to_dict())
+    print(f"Rozkład klas po dyskretyzacji (quality >= {QUALITY_THRESHOLD}):",
+          y.value_counts().sort_index().to_dict())
+
     X_train, X_test, y_train, y_test = train_test_split(
         X, y, test_size=0.2, random_state=SEED, stratify=y
     )
-    validation = StratifiedKFold(n_splits=5, shuffle=True, random_state=SEED)
+    print(f"Zbiór trenujący: {len(X_train)}, zbiór testowy: {len(X_test)}\n")
+    cv = StratifiedKFold(n_splits=5, shuffle=True, random_state=SEED)
 
-    for max_depth in (2, 4, 6, 8, None):
-        model = DecisionTreeClassifier(max_depth=max_depth)
-        scores = cross_val_score(model, X_train, y_train, cv=validation)
-        print(f"max_depth={max_depth}: CV accuracy = {scores.mean():.4f} +/- {scores.std():.4f}")
+    studies = {
+        "max_depth": (list(range(1, 16)) + [None], {}),
+        "min_samples_split": ([2, 5, 10, 20, 40, 80, 160], {}),
+        "min_samples_leaf": ([1, 2, 5, 10, 20, 40, 80], {}),
+        "criterion": (["entropy", "gini"], {}),
+    }
+    for name, (values, base_params) in studies.items():
+        result = study_parameter(name, values, X_train, y_train, cv, base_params)
+        print(f"=== Wpływ {name} (pozostałe hiperparametry domyślne) ===")
+        print(result.to_string(index=False), "\n")
+        plot_parameter(result, name, f"wplyw_{name}.png")
 
-    model = DecisionTreeClassifier(max_depth=6).fit(X_train, y_train)
-    print(f"Test accuracy (max_depth=6): {accuracy_score(y_test, model.predict(X_test)):.4f}")
+    tree_search = GridSearchCV(
+        DecisionTreeClassifier(),
+        {
+            "max_depth": [3, 5, 7, 9, 12, None],
+            "min_samples_split": [2, 10, 40],
+            "min_samples_leaf": [1, 5, 10, 20],
+            "criterion": ["entropy", "gini"],
+        },
+        cv=cv, scoring="accuracy", n_jobs=-1,
+    ).fit(X_train, y_train)
+    print("=== Strojenie drzewa (GridSearchCV) ===")
+    print("Najlepsze hiperparametry:", tree_search.best_params_)
+    print(f"CV accuracy: {tree_search.best_score_:.4f}")
+    best_tree = tree_search.best_estimator_
+    print(f"Głębokość: {best_tree.get_depth()}, liczba liści: {best_tree.get_n_leaves()}\n")
+
+    logreg_search = GridSearchCV(
+        make_pipeline(StandardScaler(), LogisticRegression(max_iter=1000)),
+        {"logisticregression__alpha": [0.01, 0.1, 1, 10, 100, 1000]},
+        cv=cv, scoring="accuracy", n_jobs=-1,
+    ).fit(X_train, y_train)
+    print("=== Model bazowy: regresja logistyczna ===")
+    print("Najlepsze hiperparametry:", logreg_search.best_params_)
+    print(f"CV accuracy: {logreg_search.best_score_:.4f}\n")
+
+    models = {
+        "Drzewo (strojone)": best_tree,
+        "Drzewo (max_depth=3)": DecisionTreeClassifier(max_depth=3).fit(X_train, y_train),
+        "Regresja logistyczna": logreg_search.best_estimator_,
+        "Klasa większościowa": DummyClassifier(strategy="most_frequent").fit(X_train, y_train),
+    }
+    print("=== Porównanie na zbiorze testowym ===")
+    comparison = pd.DataFrame({name: evaluate(model, X_test, y_test) for name, model in models.items()}).T
+    print(comparison.to_string(), "\n")
+    for name, model in models.items():
+        print(f"Macierz pomyłek – {name}:\n{confusion_matrix(y_test, model.predict(X_test))}")
+
+    # Jeden podział train/test daje wynik o dużej wariancji, więc porównujemy też w powtarzanej CV.
+    repeated_cv = RepeatedStratifiedKFold(n_splits=5, n_repeats=5, random_state=SEED)
+    print("\n=== Porównanie w powtarzanej walidacji krzyżowej 5x5 (zbiór trenujący) ===")
+    for name, model in models.items():
+        scores = cross_validate(model, X_train, y_train, cv=repeated_cv,
+                                scoring=("accuracy", "f1"), n_jobs=-1)
+        print(f"{name:25s} accuracy = {scores['test_accuracy'].mean():.4f} +/- "
+              f"{scores['test_accuracy'].std():.4f}, f1 = {scores['test_f1'].mean():.4f}")
+
+
+if __name__ == "__main__":
+    main()
