@@ -4,6 +4,7 @@ import numpy as np
 from sklearn.base import BaseEstimator, ClassifierMixin
 from sklearn.utils.validation import check_array, check_is_fitted, check_X_y
 
+
 def entropy(p):
     """Entropia I(U) = -sum f_i ln f_i dla dwóch klas (0 ln 0 = 0)."""
     p = np.asarray(p, dtype=float)
@@ -31,7 +32,13 @@ class Node:
 
 class DecisionTreeClassifier(ClassifierMixin, BaseEstimator):
 
-    def __init__(self, max_depth=None, min_samples_split=2, min_samples_leaf=1, criterion="entropy"):
+    def __init__(
+        self,
+        max_depth=None,
+        min_samples_split=2,
+        min_samples_leaf=1,
+        criterion="entropy",
+    ):
         self.max_depth = max_depth
         self.min_samples_split = min_samples_split
         self.min_samples_leaf = min_samples_leaf
@@ -42,7 +49,11 @@ class DecisionTreeClassifier(ClassifierMixin, BaseEstimator):
             ("min_samples_split", self.min_samples_split, 2),
             ("min_samples_leaf", self.min_samples_leaf, 1),
         ):
-            if isinstance(value, bool) or not isinstance(value, Integral) or value < minimum:
+            if (
+                isinstance(value, bool)
+                or not isinstance(value, Integral)
+                or value < minimum
+            ):
                 raise ValueError(f"{name} must be an integer >= {minimum}")
         if self.max_depth is not None and (
             isinstance(self.max_depth, bool)
@@ -117,7 +128,9 @@ class DecisionTreeClassifier(ClassifierMixin, BaseEstimator):
         check_is_fitted(self, "root_")
         X = check_array(X, dtype=float)
         if X.shape[1] != self.n_features_in_:
-            raise ValueError(f"Expected {self.n_features_in_} features, got {X.shape[1]}")
+            raise ValueError(
+                f"Expected {self.n_features_in_} features, got {X.shape[1]}"
+            )
         results = np.empty(len(X))
         for i, row in enumerate(X):
             node = self.root_
@@ -133,7 +146,11 @@ class DecisionTreeClassifier(ClassifierMixin, BaseEstimator):
         check_is_fitted(self, "root_")
 
         def depth(node):
-            return 0 if node.feature is None else 1 + max(depth(node.left), depth(node.right))
+            return (
+                0
+                if node.feature is None
+                else 1 + max(depth(node.left), depth(node.right))
+            )
 
         return depth(self.root_)
 
